@@ -35,7 +35,7 @@ def load_old_api_module():
         "ATTR_MODE": "mode",
         "ATTR_CURRENT_TEMP": "tmpC",
         "ATTR_TARGET_TEMP": "tmpT",
-        "ATTR_CURRENT_TARGET_TEMP": "tmpT",
+        "ATTR_CURRENT_TARGET_TEMP": "tmpR",
         "ATTR_BOOST": "bst",
         "ATTR_POWER": "pwr",
         "ATTR_CHILD_LOCK": "lck",
@@ -120,9 +120,64 @@ class TesyOldApiTest(TestCase):
 
         data = self.client.get_data()
 
-        self.assertEqual(data["pwc_u"], {"utc": "8211003"})
-        self.assertEqual(data["ht"], "1")
+        self.assertEqual(
+            data,
+            {
+                "api": "OK",
+                "wsw": self.devstat["devid"],
+                "MAC": self.devstat["macaddr"],
+                "id": "2000",
+                "mode": "0",
+                "vac": "0",
+                "err": "0",
+                "tmpC": "71.0",
+                "tmpT": "55",
+                "tmpR": "55",
+                "bst": "0",
+                "pwr": "1",
+                "ht": "1",
+                "lck": "0",
+                "pwc_u": {"utc": "8211003"},
+            },
+        )
         self.assertEqual(self.client._heater_power, 2400)
+
+    def test_get_status_data_reads_only_status(self):
+        """Read and map controls without fetching device or energy data."""
+        status = {**self.status, "power_sw": "off", "heater_state": "READY"}
+        self.client._get_request = Mock(return_value=response(status))
+
+        self.assertEqual(
+            self.client.get_status_data(),
+            {
+                "mode": "0",
+                "vac": "0",
+                "err": "0",
+                "tmpC": "71.0",
+                "tmpT": "55",
+                "tmpR": "55",
+                "bst": "0",
+                "pwr": "0",
+                "ht": "0",
+                "lck": "0",
+            },
+        )
+        self.client._get_request.assert_called_once_with(cmd="status")
+
+    def test_get_status_data_rejects_invalid_reply(self):
+        """Reject non-object replies and invalid explicit power values."""
+        for payload in ([], {"power_sw": "invalid"}):
+            with self.subTest(payload=payload):
+                self.client._get_request = Mock(return_value=response(payload))
+                with self.assertRaises(ValueError):
+                    self.client.get_status_data()
+
+    def test_get_status_data_without_power_sw_defaults_to_on(self):
+        """Match the regular poll when firmware omits power_sw."""
+        del self.status["power_sw"]
+        self.client._get_request = Mock(return_value=response(self.status))
+
+        self.assertEqual(self.client.get_status_data()["pwr"], "1")
 
     def test_maps_vacation_mode(self):
         """Mode 9 is a holiday: vac 1; other modes vac 0."""
