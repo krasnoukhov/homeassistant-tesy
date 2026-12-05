@@ -82,18 +82,23 @@ class TesyOldApi:
 
         return self._convert_api(data)
 
-    def _convert_api(self, data: dict[str, Any]) -> dict[str, Any]:
+    def get_status_data(self) -> dict[str, Any]:
+        """Read the current controls in one request after a command."""
+        status = self._get_request(cmd="status").json()
+        if not isinstance(status, dict) or status.get("power_sw", "on") not in (
+            "on",
+            "off",
+        ):
+            raise ValueError("Invalid Tesy status response")
+        return self._convert_status(status)
+
+    def _convert_status(self, status: dict[str, Any]) -> dict[str, Any]:
         onoff = {"on": "1", "off": "0"}
-        status = data["status"]
         mode = self._coerce_mode(status.get("mode"))
 
         o = dict()
         o.update(
             {
-                ATTR_API: "OK",
-                ATTR_SOFTWARE: data["devstat"]["devid"],
-                ATTR_MAC: data["devstat"]["macaddr"],
-                ATTR_DEVICE_ID: data["devstat"]["devid"].split("-")[0],
                 ATTR_MODE: mode,
                 # The old API reports a holiday as its own mode
                 ATTR_VACATION: (
@@ -118,6 +123,20 @@ class TesyOldApi:
         # Not every firmware reports lockB (#71); without it there's no switch
         if "lockB" in status:
             o[ATTR_CHILD_LOCK] = onoff.get(status["lockB"], "0")
+
+        return o
+
+    def _convert_api(self, data: dict[str, Any]) -> dict[str, Any]:
+        status = data["status"]
+        o = self._convert_status(status)
+        o.update(
+            {
+                ATTR_API: "OK",
+                ATTR_SOFTWARE: data["devstat"]["devid"],
+                ATTR_MAC: data["devstat"]["macaddr"],
+                ATTR_DEVICE_ID: data["devstat"]["devid"].split("-")[0],
+            }
+        )
 
         calc_result = data.get("calcRes", {})
         energy_counter = calc_result.get("sum")

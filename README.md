@@ -35,7 +35,7 @@ The heater is read every 30 seconds by default, so changes made on its panel or 
 
 A busy heater sometimes misses a request. One failed poll keeps the last values and retries after 5 seconds (on the old API, at the next regular poll); a second failure in a row makes the entities unavailable until the heater answers again.
 
-On models where it was verified (the ModEco 2 and the BelliSlimo so far, see *Supported Devices*) the heater is also read again ~2 s after any command from Home Assistant, so the heating state and target follow right away. Other models are read at the regular interval only.
+On the new API, the ModEco 2 and BelliSlimo also get a full read about 2 seconds after a Home Assistant command (see *Supported Devices*). On the old API, a single `/status` request about 2 seconds after a control command refreshes power, mode, boost, the temperature setpoint and heating state. The energy counter updates on the regular poll.
 
 ## Changing the IP address or heater power
 

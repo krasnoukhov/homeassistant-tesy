@@ -115,11 +115,9 @@ class TesyCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     async def _async_command(self, func, *args) -> Any:
         """Send a command to the heater and read its state back soon after.
 
-        The reply only echoes the written field; the heating state, active
-        target, device time and the like follow on the next poll. On models
-        with the read-back verified (features.py) that poll comes ~2 s after
-        the command instead of at the regular interval; other models keep
-        polling at the regular interval only.
+        The command reply may omit state fields. Models with new-API readback
+        enabled get a full poll. The old API reads only /status after control
+        commands to limit requests to the Wi-Fi module.
 
         A pending poll is cancelled before the command is sent and scheduled
         again once no command is in flight, so a batch (a schedule written day
@@ -134,8 +132,9 @@ class TesyCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 return await self.hass.async_add_executor_job(func, *args)
         finally:
             self._commands_in_flight -= 1
-            if not self._commands_in_flight and self.supports_readback:
-                self.async_refresh_soon()
+            status_only = self.is_old_api
+            if not self._commands_in_flight and (status_only or self.supports_readback):
+                self.async_refresh_soon(status_only=status_only)
 
     @callback
     def async_close(self) -> None:
@@ -200,7 +199,9 @@ class TesyCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         return await self._async_command(self._client.set_schedule, key, val)
 
     @callback
-    def async_refresh_soon(self, delay: float = 2.0) -> None:
+    def async_refresh_soon(
+        self, delay: float = 2.0, *, status_only: bool = False
+    ) -> None:
         """Poll the heater shortly after a command (debounced).
 
         Several commands in a row (e.g. a schedule written day by day) lead to
@@ -217,9 +218,35 @@ class TesyCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 # async_refresh, not async_request_refresh: this timer already
                 # batches commands; the coordinator's 10 s request debounce on
                 # top would delay a second command's readback.
-                self.hass.async_create_task(self.async_refresh())
+                if status_only:
+                    self.hass.async_create_task(self._async_refresh_legacy_status())
+                else:
+                    self.hass.async_create_task(self.async_refresh())
 
         self._refresh_unsub = async_call_later(self.hass, delay, _run)
+
+    async def _async_refresh_legacy_status(self) -> None:
+        """Refresh controls without the extra requests of a full old-API poll."""
+        client = self._client
+        if not isinstance(client, TesyOldApi):
+            return
+        async with self._io_lock:
+            if self._closed or self._commands_in_flight:
+                return
+            try:
+                status = await self.hass.async_add_executor_job(client.get_status_data)
+            except (
+                ConnectionError,
+                ValueError,
+                KeyError,
+                TypeError,
+                AttributeError,
+            ) as err:
+                _LOGGER.debug("Tesy status readback failed: %s", type(err).__name__)
+                return
+            if not self._closed and not self._commands_in_flight:
+                self._failed_polls = 0
+                self.async_set_updated_data({**self.data, **status})
 
     @property
     def features(self) -> frozenset[str]:
@@ -235,7 +262,7 @@ class TesyCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
     @property
     def supports_readback(self) -> bool:
-        """Return True if the heater is polled again shortly after a command."""
+        """Return whether this model supports full readback on the new API."""
         return FEATURE_READBACK in self.features
 
     @property
