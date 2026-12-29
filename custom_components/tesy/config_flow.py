@@ -8,7 +8,6 @@ from typing import Any
 import voluptuous as vol
 
 from homeassistant import config_entries
-from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.data_entry_flow import AbortFlow
 import homeassistant.helpers.config_validation as cv
@@ -76,7 +75,7 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
     @callback
     def async_get_options_flow(config_entry):
         """Options: poll interval."""
-        return TesyOptionsFlow(config_entry)
+        return TesyOptionsFlow()
 
     async def async_step_user(self, user_input=None):
         """Handle the initial step."""
@@ -130,14 +129,7 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 if entry.unique_id and info["unique_id"] != entry.unique_id:
                     errors["base"] = "wrong_device"
                 else:
-                    # A loaded entry is reloaded by its update listener (which
-                    # starts at once); one that is not, e.g. retrying at the
-                    # old address, has no listener.
-                    loaded = entry.state is ConfigEntryState.LOADED
-                    self.hass.config_entries.async_update_entry(entry, data=data)
-                    if not loaded and entry.disabled_by is None:
-                        self.hass.config_entries.async_schedule_reload(entry.entry_id)
-                    return self.async_abort(reason="reconfigure_successful")
+                    return self.async_update_reload_and_abort(entry, data=data)
 
         data_schema = self.add_suggested_values_to_schema(
             RECONFIGURE_SCHEMA,
@@ -148,21 +140,18 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         )
 
 
-class TesyOptionsFlow(config_entries.OptionsFlow):
+class TesyOptionsFlow(config_entries.OptionsFlowWithReload):
     """Let the user pick how often the heater is polled."""
-
-    def __init__(self, entry: config_entries.ConfigEntry) -> None:
-        """Keep the entry (older HA versions do not set config_entry)."""
-        self._entry = entry
 
     async def async_step_init(self, user_input=None):
         """Show and store the options."""
         if user_input is not None:
             return self.async_create_entry(title="", data=user_input)
 
-        old_api = bool(self._entry.data.get(USE_OLD_API))
+        options = self.config_entry.options
+        old_api = bool(self.config_entry.data.get(USE_OLD_API))
         minimum = min_scan_interval(old_api)
-        current = max(minimum, self._entry.options.get(SCAN_INTERVAL, UPDATE_INTERVAL))
+        current = max(minimum, options.get(SCAN_INTERVAL, UPDATE_INTERVAL))
         fields: dict[Any, Any] = {
             vol.Required(SCAN_INTERVAL, default=current): vol.All(
                 vol.Coerce(int),
@@ -173,7 +162,7 @@ class TesyOptionsFlow(config_entries.OptionsFlow):
             fields[
                 vol.Required(
                     SYNC_TIMEZONE,
-                    default=self._entry.options.get(SYNC_TIMEZONE, True),
+                    default=options.get(SYNC_TIMEZONE, True),
                 )
             ] = cv.boolean
         schema = vol.Schema(fields)

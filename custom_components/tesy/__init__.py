@@ -50,7 +50,6 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         await coordinator.async_expected_timezone()
 
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
-    entry.async_on_unload(entry.add_update_listener(_async_options_updated))
     # Follow-up polls and time zone writes must not outlive the entry.
     entry.async_on_unload(coordinator.async_close)
 
@@ -74,11 +73,6 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             await _async_timezone_changed(coordinator, sync)
 
     return True
-
-
-async def _async_options_updated(hass: HomeAssistant, entry: ConfigEntry) -> None:
-    """Apply new options (poll interval, time zone sync)."""
-    await hass.config_entries.async_reload(entry.entry_id)
 
 
 async def _async_timezone_changed(coordinator: TesyCoordinator, sync: bool) -> None:
