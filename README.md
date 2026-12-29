@@ -47,18 +47,11 @@ When reporting a problem, attach the diagnostics file: open the integration, cli
 
 ## Installation
 
-### Via HACS
-
 [![Open your Home Assistant instance and open a repository inside the Home Assistant Community Store.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=krasnoukhov&repository=homeassistant-tesy&category=Integration)
 
 * Search for "Tesy" on HACS tab in Home Assistant
 * Click on three dots and use the "Download" option
 * Follow the steps
-* Restart Home Assistant
-
-### Manual Installation (not recommended)
-
-* Copy the entire `custom_components/tesy/` directory to your server's `<config>/custom_components` directory
 * Restart Home Assistant
 
 ## Entities
